@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🔑 DJ Khaled Task Tracker</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background-color: #0a0a0a;
+            color: #00ff41;
+            font-family: 'Courier New', monospace;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+            border-bottom: 1px solid #00ff41;
+            padding-bottom: 20px;
+        }
+        .header h1 {
+            font-size: 2.5em;
+            text-shadow: 0 0 10px #00ff41, 0 0 20px #00ff41;
+            animation: glow 2s ease-in-out infinite alternate;
+        }
+        @keyframes glow {
+            from { text-shadow: 0 0 10px #00ff41, 0 0 20px #00ff41; }
+            to { text-shadow: 0 0 20px #00ff41, 0 0 40px #00ff41, 0 0 60px #00ff41; }
+        }
+        .connection-status {
+            position: fixed;
+            top: 10px;
+            right: 10px;
+            padding: 5px 15px;
+            border-radius: 3px;
+            font-size: 0.8em;
+        }
+        .connected { background: rgba(0,255,65,0.2); border: 1px solid #00ff41; }
+        .disconnected { background: rgba(255,0,0,0.2); border: 1px solid #ff4444; color: #ff4444; }
+        .stats {
+            display: flex;
+            justify-content: center;
+            gap: 40px;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+        }
+        .stat {
+            text-align: center;
+            padding: 15px 30px;
+            border: 1px solid #00ff41;
+            background: rgba(0, 255, 65, 0.05);
+        }
+        .stat-value { font-size: 2em; font-weight: bold; }
+        .stat-label { font-size: 0.9em; opacity: 0.7; }
+        .tasks-container { max-width: 1200px; margin: 0 auto; }
+        .task {
+            background: rgba(0, 255, 65, 0.03);
+            border: 1px solid #00ff41;
+            margin-bottom: 15px;
+            padding: 20px;
+            position: relative;
+        }
+        .task.running { border-color: #ffc107; }
+        .task.complete { border-color: #00ff41; opacity: 0.7; }
+        .task.failed { border-color: #ff4444; }
+        .task-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        .task-id { font-weight: bold; }
+        .task-status {
+            padding: 5px 15px;
+            border-radius: 3px;
+            font-size: 0.85em;
+            text-transform: uppercase;
+        }
+        .status-running { background: rgba(255,193,7,0.2); color: #ffc107; border: 1px solid #ffc107; animation: blink 1s infinite; }
+        .status-complete { background: rgba(0,255,65,0.2); color: #00ff41; border: 1px solid #00ff41; }
+        .status-failed { background: rgba(255,0,0,0.2); color: #ff4444; border: 1px solid #ff4444; }
+        .status-queued { background: rgba(100,100,100,0.2); color: #888; border: 1px solid #888; }
+        @keyframes blink { 50% { opacity: 0.5; } }
+        .task-title { font-size: 1.2em; margin-bottom: 8px; }
+        .task-meta { font-size: 0.85em; opacity: 0.7; }
+        .task-log {
+            margin-top: 15px;
+            padding: 10px;
+            background: rgba(0,0,0,0.5);
+            border: 1px solid #333;
+            max-height: 150px;
+            overflow-y: auto;
+            font-size: 0.8em;
+        }
+        .log-line { margin-bottom: 3px; }
+        .log-time { color: #666; }
+        .terminal-cursor {
+            display: inline-block;
+            width: 10px;
+            height: 1.2em;
+            background: #00ff41;
+            animation: cursor-blink 1s infinite;
+        }
+        @keyframes cursor-blink { 50% { opacity: 0; } }
+        .scanline {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            pointer-events: none;
+            background: repeating-linear-gradient(0deg, rgba(0,0,0,0.1), rgba(0,0,0,0.1) 1px, transparent 1px, transparent 2px);
+            z-index: 1000;
+        }
+        .no-tasks {
+            text-align: center;
+            padding: 50px;
+            opacity: 0.5;
+            font-size: 1.2em;
+        }
+    </style>
+</head>
+<body>
+    <div class="scanline"></div>
+    <div class="connection-status disconnected" id="conn-status">DISCONNECTED</div>
+    
+    <div class="header">
+        <h1>🔑 TASK CONTROL CENTER 🔑</h1>
+        <p style="margin-top:10px;opacity:0.7;">WE THE BEST · ANOTHER ONE · <span id="time"></span></p>
+    </div>
+    
+    <div class="stats">
+        <div class="stat"><div class="stat-value" id="total">0</div><div class="stat-label">TOTAL</div></div>
+        <div class="stat"><div class="stat-value" id="running">0</div><div class="stat-label">RUNNING</div></div>
+        <div class="stat"><div class="stat-value" id="complete">0</div><div class="stat-label">COMPLETE</div></div>
+        <div class="stat"><div class="stat-value" id="failed">0</div><div class="stat-label">FAILED</div></div>
+    </div>
+    
+    <div class="tasks-container" id="tasks">
+        <div class="no-tasks">No tasks yet... waiting for the major keys 🔑</div>
+    </div>
+    
+    <script>
+        let tasks = [];
+        let ws;
+        
+        function connect() {
+            const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+            ws = new WebSocket(`${proto}//${location.host}`);
+            
+            ws.onopen = () => {
+                document.getElementById('conn-status').className = 'connection-status connected';
+                document.getElementById('conn-status').textContent = 'CONNECTED';
+            };
+            
+            ws.onclose = () => {
+                document.getElementById('conn-status').className = 'connection-status disconnected';
+                document.getElementById('conn-status').textContent = 'DISCONNECTED';
+                setTimeout(connect, 2000);
+            };
+            
+            ws.onmessage = (e) => {
+                const data = JSON.parse(e.data);
+                if (data.tasks) {
+                    tasks = data.tasks;
+                    render();
+                }
+            };
+        }
+        
+        function render() {
+            const container = document.getElementById('tasks');
+            if (tasks.length === 0) {
+                container.innerHTML = '<div class="no-tasks">No tasks yet... waiting for the major keys 🔑</div>';
+            } else {
+                container.innerHTML = tasks.map(t => `
+                    <div class="task ${t.status}">
+                        <div class="task-header">
+                            <span class="task-id">[${t.id}]</span>
+                            <span class="task-status status-${t.status}">${t.status}</span>
+                        </div>
+                        <div class="task-title">${t.title || ''}</div>
+                        <div class="task-meta">Started: ${t.started || 'N/A'} · Session: ${t.sessionId || 'N/A'}</div>
+                        ${t.logs && t.logs.length ? `
+                            <div class="task-log">
+                                ${t.logs.map(l => `<div class="log-line"><span class="log-time">[${l.time}]</span> ${l.message}</div>`).join('')}
+                                ${t.status === 'running' ? '<span class="terminal-cursor"></span>' : ''}
+                            </div>
+                        ` : ''}
+                    </div>
+                `).join('');
+            }
+            
+            document.getElementById('total').textContent = tasks.length;
+            document.getElementById('running').textContent = tasks.filter(t => t.status === 'running').length;
+            document.getElementById('complete').textContent = tasks.filter(t => t.status === 'complete').length;
+            document.getElementById('failed').textContent = tasks.filter(t => t.status === 'failed').length;
+        }
+        
+        function updateTime() {
+            document.getElementById('time').textContent = new Date().toISOString().replace('T',' ').slice(0,19) + ' UTC';
+        }
+        
+        setInterval(updateTime, 1000);
+        updateTime();
+        connect();
+    </script>
+</body>
+</html>
